@@ -1,162 +1,469 @@
-import time
+
 import json
+import ssl
+import time
+import threading
 import math
+import logging
+
+from datetime import datetime, timezone
+
 import paho.mqtt.client as mqtt
 from pymavlink import mavutil
 
-# ================= CẤU HÌNH =================
-MP_UDP_SOURCE = "udpin:127.0.0.1:14550"
+
+# =====================================================
+# 1. EMQX CLOUD CONFIGURATION
+# =====================================================
 
 MQTT_BROKER = "fff1a88e.ala.us-east-1.emqxsl.com"
 MQTT_PORT = 8883
-MQTT_TOPIC = "drone/DRONE_01/telemetry"
-MQTT_USER = "YOUR_EMQX_USERNAME"
-MQTT_PASSWORD = "YOUR_EMQX_PASSWORD"
 
-SEND_INTERVAL = 2  # Delay 2s mỗi lần gửi telemetry lên EMQX Cloud
-DRONE_ID = "DRONE_01"
-# ============================================
+MQTT_USERNAME = "drone10"
+MQTT_PASSWORD = "drone1010"
+
+MQTT_TOPIC = f"drone/{DRONE_ID}/telemetry"
+
+# Client ID phải duy nhất trên EMQX
+MQTT_CLIENT_ID = f"{DRONE_ID}_PYTHON_BRIDGE"
+MQTT_KEEPALIVE = 60
+SEND_INTERVAL = 0.5
+
+mqtt_connected = threading.Event()
+mqtt_client = None
 
 
-def on_connect(client, userdata, flags, reason_code, properties=None):
+# =====================================================
+# 2. MAVLINK CONFIGURATION
+# =====================================================
+
+MAVLINK_CONNECTION = "udpin:127.0.0.1:14550"
+
+mav = None
+vehicle_system_id = None
+
+
+# =====================================================
+# 3. TELEMETRY DATA
+# =====================================================
+
+telemetry = {
+    "drone_id": DRONE_ID,
+    "latitude": None,
+    "longitude": None,
+    "altitude": None,
+    "speed": None,
+    "battery_voltage": None,
+    "battery_remaining": None,
+    "flight_mode": None,
+    "roll": None,
+    "pitch": None,
+    "yaw": None,
+    "gps_satellites": None,
+    "timestamp": None
+}
+
+
+# =====================================================
+# 4. MQTT CALLBACKS
+# =====================================================
+
+def on_connect(client, userdata, flags, reason_code, properties):
+
+    print(f"[MQTT] CONNACK: {reason_code}")
+
     if reason_code == 0:
-        print(f"[+] Đã kết nối thành công tới EMQX Cloud ({MQTT_BROKER}:{MQTT_PORT})!")
-    else:
-        print(f"[X] Kết nối EMQX Cloud thất bại, mã lỗi: {reason_code}")
 
+        mqtt_connected.set()
+        print("[+] MQTT kết nối thành công!")
+
+    else:
+
+        mqtt_connected.clear()
+        print(f"[X] MQTT bị từ chối: {reason_code}")
+
+
+def on_disconnect(
+    client,
+    userdata,
+    disconnect_flags,
+    reason_code,
+    properties
+):
+
+    mqtt_connected.clear()
+
+    print("\n[!] MQTT disconnected!")
+    print(f"[!] Reason code: {reason_code.value}")
+    print(f"[!] Reason detail: {reason_code}")
+
+    print("[*] Paho sẽ thử kết nối lại nếu kết nối bị gián đoạn.")
+
+
+def on_connect_fail(client, userdata):
+
+    print("[!] Không thể kết nối tới MQTT Broker.")
+    mqtt_connected.clear()
+
+
+def on_publish(client, userdata, mid, reason_code, properties):
+
+    if reason_code == 0:
+        print(f"[MQTT] PUBACK thành công | MID: {mid}")
+    else:
+        print(f"[MQTT] Publish bị từ chối: {reason_code}")
+
+
+# =====================================================
+# 5. CONNECT MQTT
+# =====================================================
 
 def start_mqtt_bridge():
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"bridge_{DRONE_ID}")
-    client.on_connect = on_connect
 
-    if MQTT_USER and MQTT_PASSWORD:
-        client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
-
-    # EMQX Cloud yêu cầu MQTT qua TLS/SSL trên port 8883.
-    client.tls_set()
-    client.tls_insecure_set(False)
+    global mqtt_client
 
     print("[*] Đang kết nối tới EMQX Cloud Broker...")
-    client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
-    client.loop_start()
 
-    print(f"[*] Đang lắng nghe Mission Planner tại {MP_UDP_SOURCE}...")
-    master = mavutil.mavlink_connection(MP_UDP_SOURCE)
+    client = mqtt.Client(
+        callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+        client_id=MQTT_CLIENT_ID,
+        protocol=mqtt.MQTTv311
+    )
 
-    print("[*] Đang chờ tín hiệu Heartbeat từ Mission Planner...")
-    master.wait_heartbeat()
-    print(f"[+] Đã thông luồng với Drone (System ID: {master.target_system})!")
+    client.username_pw_set(
+        MQTT_USERNAME,
+        MQTT_PASSWORD
+    )
 
-    last_sent_time = 0
-    has_new_data = False
+    # TLS configuration
+    client.tls_set(
+        cert_reqs=ssl.CERT_REQUIRED,
+        tls_version=ssl.PROTOCOL_TLS_CLIENT
+    )
 
-    # Toàn bộ các chỉ số Telemetry sẽ gửi lên EMQX Cloud
-    telemetry_state = {
-        "drone_id": DRONE_ID,
-        "timestamp": 0,
-        # 1. Trạng thái hệ thống
-        "flight_mode": "UNKNOWN",
-        "armed": False,
-        # 2. Vị trí GPS & Vệ tinh
-        "lat": 0.0,
-        "lon": 0.0,
-        "alt_relative_m": 0.0,   # Độ cao so với điểm cất cánh (m)
-        "alt_msl_m": 0.0,        # Độ cao mực nước biển (m)
-        "satellites": 0,         # Số vệ tinh bắt được
-        "gps_fix_type": 0,       # 0-1: No Fix, 2: 2D, 3: 3D Fix
-        "hdop": 0.0,             # Sai số GPS
-        # 3. Góc nghiêng (Attitude)
-        "roll_deg": 0.0,
-        "pitch_deg": 0.0,
-        "yaw_deg": 0.0,
-        # 4. Tốc độ & Ga (HUD)
-        "ground_speed_ms": 0.0,  # Vận tốc mặt đất (m/s)
-        "air_speed_ms": 0.0,     # Vận tốc gió (m/s)
-        "climb_rate_ms": 0.0,    # Tốc độ leo cao (m/s)
-        "heading_deg": 0,        # Hướng la bàn (0-360 độ)
-        "throttle_pct": 0,       # Phần trăm ga (%)
-        # 5. Nguồn điện / Pin
-        "battery_voltage_v": 0.0,
-        "battery_current_a": 0.0,
-        "battery_remaining_pct": -1
-    }
+    # Automatic reconnect delay
+    client.reconnect_delay_set(
+        min_delay=1,
+        max_delay=30
+    )
 
-    target_messages = [
-        "HEARTBEAT",
-        "GLOBAL_POSITION_INT",
-        "GPS_RAW_INT",
-        "ATTITUDE",
-        "VFR_HUD",
-        "SYS_STATUS"
-    ]
+    # Enable MQTT logs
+    logging.basicConfig(level=logging.WARNING)
+    client.enable_logger()
 
-    while True:
-        msg = master.recv_match(type=target_messages, blocking=False)
+    # Register callbacks
+    client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
+    client.on_connect_fail = on_connect_fail
+    client.on_publish = on_publish
 
-        if msg is not None:
-            msg_type = msg.get_type()
+    try:
 
-            if msg_type == "HEARTBEAT":
-                # Bỏ qua gói heartbeat của chính Mission Planner (GCS)
-                if msg.type != mavutil.mavlink.MAV_TYPE_GCS:
-                    telemetry_state["flight_mode"] = mavutil.mode_string_v10(msg)
-                    telemetry_state["armed"] = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-                    has_new_data = True
+        client.connect(
+            MQTT_BROKER,
+            MQTT_PORT,
+            keepalive=MQTT_KEEPALIVE
+        )
 
-            elif msg_type == "GLOBAL_POSITION_INT":
-                telemetry_state["lat"] = round(msg.lat / 1e7, 7)
-                telemetry_state["lon"] = round(msg.lon / 1e7, 7)
-                telemetry_state["alt_relative_m"] = round(msg.relative_alt / 1000.0, 2)
-                telemetry_state["alt_msl_m"] = round(msg.alt / 1000.0, 2)
-                has_new_data = True
+        # Start network loop once
+        client.loop_start()
 
-            elif msg_type == "GPS_RAW_INT":
-                telemetry_state["satellites"] = msg.satellites_visible
-                telemetry_state["gps_fix_type"] = msg.fix_type
-                telemetry_state["hdop"] = round(msg.eph / 100.0, 2) if msg.eph != 65535 else 0.0
-                has_new_data = True
+        # Wait for CONNACK
+        if not mqtt_connected.wait(timeout=20):
 
-            elif msg_type == "ATTITUDE":
-                telemetry_state["roll_deg"] = round(math.degrees(msg.roll), 2)
-                telemetry_state["pitch_deg"] = round(math.degrees(msg.pitch), 2)
-                telemetry_state["yaw_deg"] = round(math.degrees(msg.yaw), 2)
-                has_new_data = True
+            print("[X] Không nhận được MQTT CONNACK.")
 
-            elif msg_type == "VFR_HUD":
-                telemetry_state["ground_speed_ms"] = round(msg.groundspeed, 2)
-                telemetry_state["air_speed_ms"] = round(msg.airspeed, 2)
-                telemetry_state["climb_rate_ms"] = round(msg.climb, 2)
-                telemetry_state["heading_deg"] = msg.heading
-                telemetry_state["throttle_pct"] = msg.throttle
-                has_new_data = True
+            client.loop_stop()
+            client.disconnect()
 
-            elif msg_type == "SYS_STATUS":
-                telemetry_state["battery_voltage_v"] = round(msg.voltage_battery / 1000.0, 2)
-                telemetry_state["battery_current_a"] = round(msg.current_battery / 100.0, 2) if msg.current_battery != -1 else 0.0
-                telemetry_state["battery_remaining_pct"] = msg.battery_remaining
-                has_new_data = True
+            return None
 
-        current_time = time.time()
+        mqtt_client = client
 
-        if has_new_data and (current_time - last_sent_time >= SEND_INTERVAL):
-            telemetry_state["timestamp"] = int(time.time() * 1000)
-            payload_str = json.dumps(telemetry_state)
+        print(
+            f"[+] EMQX Connected: "
+            f"{MQTT_BROKER}:{MQTT_PORT}"
+        )
 
-            info = client.publish(MQTT_TOPIC, payload_str, qos=0)
-            if info.rc == mqtt.MQTT_ERR_SUCCESS:
-                # In toàn bộ JSON ra màn hình để kiểm tra đủ tất cả chỉ số
-                print(f"[OK] {payload_str}\n")
-            else:
-                print(f"[!] Lỗi publish MQTT (mã {info.rc})")
+        print(f"[+] Client ID: {MQTT_CLIENT_ID}")
+        print(f"[+] Topic: {MQTT_TOPIC}")
 
-            last_sent_time = current_time
-            has_new_data = False
+        return client
 
-        time.sleep(0.005)
+    except Exception as e:
 
+        print(f"[X] MQTT connection error: {e}")
+
+        try:
+            client.disconnect()
+            client.loop_stop()
+        except Exception:
+            pass
+
+        return None
+
+
+# =====================================================
+# 6. CONNECT MISSION PLANNER
+# =====================================================
+
+def connect_mavlink():
+
+    global mav
+    global vehicle_system_id
+
+    print(
+        f"[*] Đang lắng nghe Mission Planner tại "
+        f"{MAVLINK_CONNECTION}..."
+    )
+
+    try:
+
+        mav = mavutil.mavlink_connection(
+            MAVLINK_CONNECTION
+        )
+
+        print("[*] Đang chờ Heartbeat...")
+
+        heartbeat = mav.wait_heartbeat(timeout=60)
+
+        if heartbeat is None:
+
+            print("[X] Không nhận được Heartbeat.")
+            return False
+
+        vehicle_system_id = heartbeat.get_srcSystem()
+
+        print(
+            f"[+] Nhận Heartbeat "
+            f"(System ID: {vehicle_system_id})"
+        )
+
+        if vehicle_system_id == 0:
+
+            print(
+                "[!] Cảnh báo: System ID = 0. "
+                "Hãy kiểm tra nguồn Heartbeat trong Mission Planner."
+            )
+
+        return True
+
+    except Exception as e:
+
+        print(f"[X] MAVLink error: {e}")
+        return False
+
+
+# =====================================================
+# 7. READ MAVLINK TELEMETRY
+# =====================================================
+
+def read_telemetry():
+
+    msg = mav.recv_match(
+        blocking=True,
+        timeout=1
+    )
+
+    if msg is None:
+        return
+
+    # Ignore messages from other MAVLink systems
+    if msg.get_srcSystem() != vehicle_system_id:
+        return
+
+    msg_type = msg.get_type()
+
+    # GPS + ALTITUDE
+    if msg_type == "GLOBAL_POSITION_INT":
+
+        telemetry["latitude"] = msg.lat / 1e7
+        telemetry["longitude"] = msg.lon / 1e7
+
+        telemetry["altitude"] = (
+            msg.relative_alt / 1000.0
+        )
+
+    # SPEED
+    elif msg_type == "VFR_HUD":
+
+        telemetry["speed"] = round(
+            msg.groundspeed, 2
+        )
+
+    # BATTERY
+    elif msg_type == "SYS_STATUS":
+
+        if msg.voltage_battery != 65535:
+
+            telemetry["battery_voltage"] = (
+                msg.voltage_battery / 1000.0
+            )
+
+        if msg.battery_remaining >= 0:
+
+            telemetry["battery_remaining"] = (
+                msg.battery_remaining
+            )
+
+    # GPS SATELLITES
+    elif msg_type == "GPS_RAW_INT":
+
+        if msg.satellites_visible != 255:
+
+            telemetry["gps_satellites"] = (
+                msg.satellites_visible
+            )
+
+    # ATTITUDE
+    elif msg_type == "ATTITUDE":
+
+        telemetry["roll"] = round(
+            math.degrees(msg.roll), 2
+        )
+
+        telemetry["pitch"] = round(
+            math.degrees(msg.pitch), 2
+        )
+
+        telemetry["yaw"] = round(
+            math.degrees(msg.yaw), 2
+        )
+
+    # FLIGHT MODE
+    telemetry["flight_mode"] = mav.flightmode
+
+
+# =====================================================
+# 8. PUBLISH TELEMETRY
+# =====================================================
+
+def publish_telemetry(client):
+
+    if not mqtt_connected.is_set():
+
+        print("[!] MQTT chưa kết nối. Chờ reconnect...")
+        return
+
+    if not client.is_connected():
+
+        print("[!] MQTT socket chưa sẵn sàng.")
+        return
+
+    telemetry["timestamp"] = (
+        datetime.now(timezone.utc).isoformat()
+    )
+
+    payload = json.dumps(
+        telemetry,
+        ensure_ascii=False
+    )
+
+    try:
+
+        info = client.publish(
+            MQTT_TOPIC,
+            payload,
+            qos=1,
+            retain=False
+        )
+
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+
+            print(
+                f"[X] Publish error RC: {info.rc}"
+            )
+
+            return
+
+        # Wait for PUBACK
+        info.wait_for_publish(timeout=5)
+
+        if info.is_published():
+
+            print(
+                f"[+] MQTT Published | "
+                f"GPS: {telemetry['latitude']}, "
+                f"{telemetry['longitude']} | "
+                f"Altitude: {telemetry['altitude']} m | "
+                f"Battery: {telemetry['battery_voltage']} V"
+            )
+
+        else:
+
+            print("[!] Chưa nhận được PUBACK.")
+
+    except Exception as e:
+
+        print(f"[X] Publish exception: {e}")
+
+
+# =====================================================
+# 9. MAIN PROGRAM
+# =====================================================
+
+def main():
+
+    client = start_mqtt_bridge()
+
+    if client is None:
+        return
+
+    if not connect_mavlink():
+
+        client.disconnect()
+        client.loop_stop()
+
+        return
+
+    print("\n[*] Bắt đầu truyền telemetry...")
+    print("[*] Nhấn Ctrl + C để dừng.\n")
+
+    last_send = 0
+
+    try:
+
+        while True:
+
+            # Read MAVLink
+            read_telemetry()
+
+            current_time = time.monotonic()
+
+            # Publish every 0.5 seconds
+            if current_time - last_send >= SEND_INTERVAL:
+
+                if telemetry["latitude"] is not None:
+
+                    publish_telemetry(client)
+
+                else:
+
+                    print(
+                        "[*] Đang chờ dữ liệu GPS..."
+                    )
+
+                last_send = current_time
+
+    except KeyboardInterrupt:
+
+        print("\n[*] Đang dừng chương trình...")
+
+    finally:
+
+        mqtt_connected.clear()
+
+        client.disconnect()
+        client.loop_stop()
+
+        print("[+] Đã đóng kết nối MQTT.")
+        print("[+] Chương trình kết thúc.")
+
+
+# =====================================================
+# 10. RUN
+# =====================================================
 
 if __name__ == "__main__":
-    try:
-        start_mqtt_bridge()
-    except KeyboardInterrupt:
-        print("\n[*] Đã dừng cầu nối MQTT.")
+
+    main()

@@ -1,0 +1,191 @@
+{
+  "video_file": "test.mp4",
+  "bin_file": "2026-09-16_15-26-21.bin",
+  "duration_sec": 12.633333,
+  "video_start_utc": "2026-09-16T08:26:21.600000+00:00",
+  "step_sec": 0.5,
+  "points": [
+    {
+      "video_time_sec": 0.0,
+      "timestamp_utc": 1789547181.6,
+      "lat": 10.8409316,
+      "lon": 106.8126398,
+      "alt": 5.79
+    },
+    {
+      "video_time_sec": 0.5,
+      "timestamp_utc": 1789547182.1,
+      "lat": 10.8409305,
+      "lon": 106.8126399,
+      "alt": 6.05
+    },
+    {
+      "video_time_sec": 1.0,
+      "timestamp_utc": 1789547182.6,
+      "lat": 10.840929,
+      "lon": 106.8126403,
+      "alt": 6.3
+    },
+    {
+      "video_time_sec": 1.5,
+      "timestamp_utc": 1789547183.1,
+      "lat": 10.8409284,
+      "lon": 106.8126405,
+      "alt": 6.61
+    },
+    {
+      "video_time_sec": 2.0,
+      "timestamp_utc": 1789547183.6,
+      "lat": 10.8409273,
+      "lon": 106.812641,
+      "alt": 6.59
+    },
+    {
+      "video_time_sec": 2.5,
+      "timestamp_utc": 1789547184.1,
+      "lat": 10.8409262,
+      "lon": 106.8126412,
+      "alt": 6.49
+    },
+    {
+      "video_time_sec": 3.0,
+      "timestamp_utc": 1789547184.6,
+      "lat": 10.8409243,
+      "lon": 106.8126415,
+      "alt": 6.44
+    },
+    {
+      "video_time_sec": 3.5,
+      "timestamp_utc": 1789547185.1,
+      "lat": 10.8409223,
+      "lon": 106.8126419,
+      "alt": 6.3
+    },
+    {
+      "video_time_sec": 4.0,
+      "timestamp_utc": 1789547185.6,
+      "lat": 10.8409189,
+      "lon": 106.8126424,
+      "alt": 6.03
+    },
+    {
+      "video_time_sec": 4.5,
+      "timestamp_utc": 1789547186.1,
+      "lat": 10.8409158,
+      "lon": 106.8126426,
+      "alt": 5.83
+    },
+    {
+      "video_time_sec": 5.0,
+      "timestamp_utc": 1789547186.6,
+      "lat": 10.8409144,
+      "lon": 106.812643,
+      "alt": 5.9
+    },
+    {
+      "video_time_sec": 5.5,
+      "timestamp_utc": 1789547187.1,
+      "lat": 10.8409139,
+      "lon": 106.8126432,
+      "alt": 6.04
+    },
+    {
+      "video_time_sec": 6.0,
+      "timestamp_utc": 1789547187.6,
+      "lat": 10.8409139,
+      "lon": 106.812643,
+      "alt": 6.0
+    },
+    {
+      "video_time_sec": 6.5,
+      "timestamp_utc": 1789547188.1,
+      "lat": 10.8409133,
+      "lon": 106.8126432,
+      "alt": 5.6
+    },
+    {
+      "video_time_sec": 7.0,
+      "timestamp_utc": 1789547188.6,
+      "lat": 10.8409135,
+      "lon": 106.8126436,
+      "alt": 5.57
+    },
+    {
+      "video_time_sec": 7.5,
+      "timestamp_utc": 1789547189.1,
+      "lat": 10.8409141,
+      "lon": 106.8126436,
+      "alt": 5.8
+    },
+    {
+      "video_time_sec": 8.0,
+      "timestamp_utc": 1789547189.6,
+      "lat": 10.8409149,
+      "lon": 106.8126439,
+      "alt": 6.03
+    },
+    {
+      "video_time_sec": 8.5,
+      "timestamp_utc": 1789547190.1,
+      "lat": 10.8409162,
+      "lon": 106.812644,
+      "alt": 6.21
+    },
+    {
+      "video_time_sec": 9.0,
+      "timestamp_utc": 1789547190.6,
+      "lat": 10.8409171,
+      "lon": 106.8126439,
+      "alt": 6.13
+    },
+    {
+      "video_time_sec": 9.5,
+      "timestamp_utc": 1789547191.1,
+      "lat": 10.840916,
+      "lon": 106.8126442,
+      "alt": 6.37
+    },
+    {
+      "video_time_sec": 10.0,
+      "timestamp_utc": 1789547191.6,
+      "lat": 10.8409118,
+      "lon": 106.812645,
+      "alt": 6.85
+    },
+    {
+      "video_time_sec": 10.5,
+      "timestamp_utc": 1789547192.1,
+      "lat": 10.8409104,
+      "lon": 106.8126453,
+      "alt": 7.03
+    },
+    {
+      "video_time_sec": 11.0,
+      "timestamp_utc": 1789547192.6,
+      "lat": 10.8409086,
+      "lon": 106.8126452,
+      "alt": 6.69
+    },
+    {
+      "video_time_sec": 11.5,
+      "timestamp_utc": 1789547193.1,
+      "lat": 10.8409074,
+      "lon": 106.8126452,
+      "alt": 6.63
+    },
+    {
+      "video_time_sec": 12.0,
+      "timestamp_utc": 1789547193.6,
+      "lat": 10.8409077,
+      "lon": 106.8126447,
+      "alt": 6.48
+    },
+    {
+      "video_time_sec": 12.5,
+      "timestamp_utc": 1789547194.1,
+      "lat": 10.840904,
+      "lon": 106.8126454,
+      "alt": 6.97
+    }
+  ]
+}
